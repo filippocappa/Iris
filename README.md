@@ -1,14 +1,25 @@
 # Iris
 
-A discrete macOS menu bar agent that captures multiple-choice questions from the screen, reads them via OCR, sends the text to an LLM for reasoning, and signals the correct answer through haptic feedback, a visual dot, or a menu bar icon change.
+Iris is a discrete, native macOS utility that feels like part of the system. It captures MCQs from your screen, processes text instantly using Apple's Vision OCR, and signals the answer via Haptic Feedback or a subtle status icon. Lightweight, battery-friendly, and blazing fast.
 
 ## Quick Start
 
-1. **Download** the latest release from [GitHub Releases](https://github.com/filippocappa/Iris/releases) — grab the `.dmg` or `.zip` file.
-2. **Install** by dragging `Iris.app` into your `/Applications` folder.
-3. **Launch** Iris. On first launch, grant the two permissions it requests (Screen Recording and Accessibility).
-4. Click the **eye icon** in the menu bar, open **Settings**, and paste your [OpenRouter](https://openrouter.ai/) API key.
-5. Press **Cmd+Shift+1** to capture your first question.
+1. **Download** the latest release from [GitHub Releases](https://github.com/filippocappa/Iris/releases) — grab the `.zip` file.
+2. **Install** by Unzipping and dragging `Iris.app` into your `/Applications` folder.
+3. **Launch (Important):**
+   Since this is a private tool and not signed with an Apple Developer ID, macOS may block the first launch. To bypass this:
+   * **Right-click** (or Control-click) `Iris.app` in Finder.
+   * Select **Open** from the menu.
+   * Click **Open** in the dialog box that appears.
+   *(You only need to do this once. Future launches will work normally.)*
+
+   > **Note:** If you see a message saying the app is "damaged and can't be opened," open Terminal and run:
+   > `xattr -cr /Applications/Iris.app`
+   > Then try opening it again.
+
+4. On first launch, grant the permissions it requests (Screen Recording and Accessibility).
+5. Click the **eye icon** in the menu bar, open **Settings**, and paste your [OpenRouter](https://openrouter.ai/) API key.
+6. Press **Cmd+Shift+1** to capture your first question.
 
 ## Requirements
 
