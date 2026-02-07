@@ -1,0 +1,462 @@
+import SwiftUI
+import KeyboardShortcuts
+
+// MARK: - Popover View (minimal)
+
+struct SettingsView: View {
+    @State private var selectedMode: SignalMode = .current
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Response Mode")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            Picker("", selection: $selectedMode) {
+                ForEach(SignalMode.allCases, id: \.self) { mode in
+                    Text(mode.label).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: selectedMode) { _, newValue in
+                SignalMode.current = newValue
+            }
+
+            Text(selectedMode.description)
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            Divider()
+
+            Button("Settings...") {
+                SettingsWindowController.show()
+            }
+
+            Divider()
+
+            Button("Quit Iris") {
+                NSApplication.shared.terminate(nil)
+            }
+        }
+        .padding()
+        .frame(width: 280)
+        .onAppear {
+            selectedMode = .current
+        }
+    }
+}
+
+// MARK: - Settings Window Controller
+
+final class SettingsWindowController {
+    private static var window: NSWindow?
+
+    static func show() {
+        if let existing = window {
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let settingsRoot = SettingsTabView()
+        let hostingController = NSHostingController(rootView: settingsRoot)
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 480),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Iris — Settings"
+        win.minSize = NSSize(width: 440, height: 380)
+        win.contentMinSize = NSSize(width: 440, height: 380)
+        win.contentViewController = hostingController
+        win.level = .floating
+        win.center()
+        win.isReleasedWhenClosed = false
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+
+        window = win
+    }
+}
+
+// MARK: - Tabbed Settings Root
+
+struct SettingsTabView: View {
+    var body: some View {
+        TabView {
+            GeneralSettingsTab()
+                .tabItem { Label("General", systemImage: "gearshape") }
+
+            PromptSettingsTab()
+                .tabItem { Label("Prompt", systemImage: "text.bubble") }
+
+            LanguageSettingsTab()
+                .tabItem { Label("Language", systemImage: "globe") }
+
+            HapticsSettingsTab()
+                .tabItem { Label("Haptics", systemImage: "hand.tap") }
+
+            HistorySettingsTab()
+                .tabItem { Label("History", systemImage: "clock") }
+        }
+        .frame(minWidth: 440, minHeight: 360)
+    }
+}
+
+// MARK: - Tab 1: General
+
+struct GeneralSettingsTab: View {
+    @State private var apiKey: String = ""
+    @State private var isKeySet: Bool = false
+    @State private var showSaveConfirmation: Bool = false
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Circle()
+                        .fill(isKeySet ? Color.green : Color.red)
+                        .frame(width: 8, height: 8)
+                    Text(isKeySet ? "API Key Configured" : "API Key Required")
+                        .font(.headline)
+                }
+
+                HStack {
+                    SecureField("sk-or-...", text: $apiKey)
+                        .textFieldStyle(.roundedBorder)
+
+                    Button("Save") {
+                        saveAPIKey()
+                    }
+                    .disabled(apiKey.isEmpty)
+                }
+
+                if showSaveConfirmation {
+                    Text("Key saved")
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+            } header: {
+                Text("OpenRouter API Key")
+            }
+
+            Section {
+                KeyboardShortcuts.Recorder(for: .captureQuestion)
+            } header: {
+                Text("Capture Hotkey")
+            }
+
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            isKeySet = KeychainManager.getAPIKey() != nil
+        }
+    }
+
+    private func saveAPIKey() {
+        do {
+            try KeychainManager.setAPIKey(apiKey)
+            isKeySet = true
+            showSaveConfirmation = true
+            apiKey = ""
+            NotificationCenter.default.post(
+                name: .irisAPIKeyChanged,
+                object: nil
+            )
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                showSaveConfirmation = false
+            }
+        } catch {
+            showSaveConfirmation = false
+        }
+    }
+}
+
+// MARK: - Tab 2: Prompt
+
+struct PromptSettingsTab: View {
+    @State private var promptText: String = ""
+    @State private var showSaved: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("System Prompt")
+                .font(.headline)
+
+            Text("Use {OCR_TEXT} where the captured text should be inserted.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            TextEditor(text: $promptText)
+                .font(.system(.body, design: .monospaced))
+                .frame(minHeight: 260)
+
+            HStack {
+                Button("Reset to Default") {
+                    promptText = AppConstants.defaultPrompt
+                }
+
+                Spacer()
+
+                if showSaved {
+                    Text("Saved")
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+
+                Button("Save") {
+                    UserDefaults.standard.set(promptText, forKey: "customPrompt")
+                    showSaved = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        showSaved = false
+                    }
+                }
+                .keyboardShortcut("s", modifiers: .command)
+            }
+        }
+        .padding()
+        .onAppear {
+            promptText = UserDefaults.standard.string(forKey: "customPrompt")
+                ?? AppConstants.defaultPrompt
+        }
+    }
+}
+
+// MARK: - Tab 3: Language
+
+struct LanguageSettingsTab: View {
+
+    struct OCRLanguage: Identifiable {
+        let id: String   // e.g. "it-IT"
+        let label: String // e.g. "Italian"
+    }
+
+    private let availableLanguages: [OCRLanguage] = [
+        OCRLanguage(id: "it-IT", label: "Italian"),
+        OCRLanguage(id: "en-US", label: "English"),
+        OCRLanguage(id: "fr-FR", label: "French"),
+        OCRLanguage(id: "de-DE", label: "German"),
+        OCRLanguage(id: "es-ES", label: "Spanish"),
+        OCRLanguage(id: "pt-BR", label: "Portuguese"),
+    ]
+
+    @State private var selectedLanguages: Set<String> = []
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(availableLanguages) { lang in
+                    Toggle(lang.label, isOn: Binding(
+                        get: { selectedLanguages.contains(lang.id) },
+                        set: { isOn in
+                            if isOn {
+                                selectedLanguages.insert(lang.id)
+                            } else {
+                                // Keep at least one language
+                                if selectedLanguages.count > 1 {
+                                    selectedLanguages.remove(lang.id)
+                                }
+                            }
+                            save()
+                        }
+                    ))
+                }
+            } header: {
+                Text("OCR Recognition Languages")
+            } footer: {
+                Text("Select which languages the OCR engine should recognize. At least one language must be selected.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            let saved = UserDefaults.standard.stringArray(forKey: "ocrLanguages")
+                ?? ["it-IT", "en-US"]
+            selectedLanguages = Set(saved)
+        }
+    }
+
+    private func save() {
+        let ordered = availableLanguages
+            .map(\.id)
+            .filter { selectedLanguages.contains($0) }
+        UserDefaults.standard.set(ordered, forKey: "ocrLanguages")
+    }
+}
+
+// MARK: - Tab 4: Haptics
+
+struct HapticsSettingsTab: View {
+    @State private var hapticSendingToLLM: Bool = true
+    @State private var answerTapDelay: Double = 300   // ms
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Tap when sending to LLM", isOn: $hapticSendingToLLM)
+                    .onChange(of: hapticSendingToLLM) { _, val in
+                        UserDefaults.standard.set(val, forKey: "hapticSendingToLLM")
+                    }
+            } header: {
+                Text("Pipeline Haptic")
+            } footer: {
+                Text("A single tap right before the question is sent to the LLM, so you know processing has started.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Answer Tap Delay: \(Int(answerTapDelay))ms")
+                    Slider(value: $answerTapDelay, in: 100...800, step: 50)
+                        .onChange(of: answerTapDelay) { _, val in
+                            UserDefaults.standard.set(val / 1000.0, forKey: "answerTapDelay")
+                        }
+                }
+            } header: {
+                Text("Timing")
+            } footer: {
+                Text("Time between each answer tap (A = 1 tap, B = 2, C = 3, D = 4).")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            let defaults = UserDefaults.standard
+
+            hapticSendingToLLM = defaults.object(forKey: "hapticSendingToLLM") == nil
+                ? true
+                : defaults.bool(forKey: "hapticSendingToLLM")
+
+            let storedAnswerDelay = defaults.double(forKey: "answerTapDelay")
+            answerTapDelay = storedAnswerDelay > 0 ? storedAnswerDelay * 1000 : 300
+        }
+    }
+}
+
+// MARK: - Tab 5: History
+
+struct HistorySettingsTab: View {
+    @State private var entries: [HistoryManager.Entry] = []
+    @State private var selectedEntryID: UUID?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if entries.isEmpty {
+                Spacer()
+                Text("No history yet.")
+                    .foregroundColor(.secondary)
+                Spacer()
+            } else {
+                List(selection: $selectedEntryID) {
+                    ForEach(entries) { entry in
+                        HistoryRow(entry: entry, isExpanded: selectedEntryID == entry.id)
+                            .tag(entry.id)
+                    }
+                }
+                .listStyle(.inset)
+            }
+
+            Divider()
+
+            HStack {
+                Text("\(entries.count) entries")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                Spacer()
+
+                Button("Refresh") {
+                    entries = HistoryManager.loadAll()
+                }
+
+                Button("Clear History") {
+                    HistoryManager.clear()
+                    entries = []
+                    selectedEntryID = nil
+                }
+                .disabled(entries.isEmpty)
+            }
+            .padding(10)
+        }
+        .onAppear {
+            entries = HistoryManager.loadAll()
+        }
+    }
+}
+
+struct HistoryRow: View {
+    let entry: HistoryManager.Entry
+    let isExpanded: Bool
+
+    private var dateString: String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter.string(from: entry.date)
+    }
+
+    private var firstLine: String {
+        let line = entry.ocrText.components(separatedBy: "\n").first ?? ""
+        return String(line.prefix(80))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(entry.answer)
+                    .font(.system(.title3, design: .rounded, weight: .bold))
+                    .foregroundColor(entry.answer == "?" ? .red : .accentColor)
+                    .frame(width: 28)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(firstLine)
+                        .font(.callout)
+                        .lineLimit(1)
+
+                    Text(dateString)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            if isExpanded {
+                Divider()
+
+                Group {
+                    Text("OCR Text:")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+
+                    Text(entry.ocrText)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .padding(6)
+                        .background(Color(nsColor: .controlBackgroundColor))
+                        .cornerRadius(4)
+
+                    Text("LLM Reasoning:")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+
+                    Text(entry.reasoning)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .padding(6)
+                        .background(Color(nsColor: .controlBackgroundColor))
+                        .cornerRadius(4)
+
+                    Text("Confidence: \(String(format: "%.0f%%", entry.confidence * 100))")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.leading, 32)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
