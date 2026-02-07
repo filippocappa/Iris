@@ -87,16 +87,23 @@ actor ReasoningEngine {
         for line in lines.reversed() {
             if let lineData = line.data(using: .utf8),
                let parsed = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
-               let answer = parsed["answer"] as? String,
-               ["A", "B", "C", "D"].contains(answer.uppercased()),
-               let confidence = parsed["confidence"] as? Double,
-               confidence > 0 {
+               let answer = parsed["answer"] as? String {
 
-                return ReasoningResponse(
-                    answer: answer.uppercased(),
-                    confidence: min(max(confidence, 0.0), 1.0),
-                    rawContent: content
-                )
+                // LLM explicitly said "not a question" — signal error, don't retry other models
+                if answer.uppercased() == "NONE" {
+                    print("[Iris] LLM says text is not a valid MCQ")
+                    return ReasoningResponse(answer: "?", confidence: 0, rawContent: content)
+                }
+
+                if ["A", "B", "C", "D"].contains(answer.uppercased()),
+                   let confidence = parsed["confidence"] as? Double,
+                   confidence > 0 {
+                    return ReasoningResponse(
+                        answer: answer.uppercased(),
+                        confidence: min(max(confidence, 0.0), 1.0),
+                        rawContent: content
+                    )
+                }
             }
         }
 
