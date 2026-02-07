@@ -2,8 +2,6 @@
 
 A discrete macOS menu bar agent that captures multiple-choice questions from the screen, reads them via OCR, sends the text to an LLM for reasoning, and signals the correct answer through haptic feedback, a visual dot, or a menu bar icon change.
 
-Built for Italian public law (diritto pubblico) MCQs, but works with any subject by editing the system prompt.
-
 ## Requirements
 
 - macOS 15.0+
