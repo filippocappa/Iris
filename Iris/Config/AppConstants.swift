@@ -5,12 +5,43 @@ nonisolated enum AppConstants {
         string: "https://openrouter.ai/api/v1/chat/completions"
     )!
 
-    /// Model fallback chain. Ordered by latency (fastest first).
-    static let modelFallbackChain: [String] = [
-        "google/gemini-3-flash-preview",
-        "anthropic/claude-3.5-sonnet",
-        "openai/gpt-4o-mini",
+    static let openRouterAuthKeyEndpoint = URL(
+        string: "https://openrouter.ai/api/v1/auth/key"
+    )!
+
+    // MARK: - Models
+
+    struct ModelEntry: Codable, Identifiable, Equatable {
+        var id: UUID = UUID()
+        var modelID: String
+        var isEnabled: Bool
+    }
+
+    static let modelConfigKey = "modelConfig"
+
+    static let defaultModelEntries: [ModelEntry] = [
+        ModelEntry(modelID: "google/gemini-3-flash-preview", isEnabled: true),
+        ModelEntry(modelID: "anthropic/claude-3.5-sonnet",   isEnabled: true),
+        ModelEntry(modelID: "openai/gpt-4o-mini",            isEnabled: true),
     ]
+
+    /// Load model entries from UserDefaults, falling back to defaults.
+    static func loadModelEntries() -> [ModelEntry] {
+        if let data = UserDefaults.standard.data(forKey: modelConfigKey),
+           let entries = try? JSONDecoder().decode([ModelEntry].self, from: data),
+           !entries.isEmpty {
+            return entries
+        }
+        return defaultModelEntries
+    }
+
+    /// Active model chain: only enabled, non-empty model IDs, in order.
+    static var activeModelChain: [String] {
+        let enabled = loadModelEntries()
+            .filter { $0.isEnabled && !$0.modelID.isEmpty }
+            .map(\.modelID)
+        return enabled.isEmpty ? defaultModelEntries.map(\.modelID) : enabled
+    }
 
     static let requestTimeout: TimeInterval = 15
     static let resourceTimeout: TimeInterval = 20

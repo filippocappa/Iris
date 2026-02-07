@@ -18,7 +18,7 @@ actor ReasoningEngine {
         let prompt = buildPrompt(from: rawText)
         var lastError: Error = IrisError.allModelsFailed
 
-        for model in AppConstants.modelFallbackChain {
+        for model in AppConstants.activeModelChain {
             do {
                 return try await callModel(prompt: prompt, model: model)
             } catch {
@@ -43,7 +43,7 @@ actor ReasoningEngine {
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Iris/1.0", forHTTPHeaderField: "HTTP-Referer")
+        request.setValue("https://github.com/filippocappa/Iris", forHTTPHeaderField: "HTTP-Referer")
         request.setValue("Iris", forHTTPHeaderField: "X-Title")
 
         let requestBody: [String: Any] = [

@@ -62,14 +62,14 @@ final class SettingsWindowController {
         let hostingController = NSHostingController(rootView: settingsRoot)
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 660, height: 560),
             styleMask: [.titled, .closable, .resizable],
             backing: .buffered,
             defer: false
         )
         win.title = "Iris — Settings"
-        win.minSize = NSSize(width: 560, height: 480)
-        win.contentMinSize = NSSize(width: 560, height: 480)
+        win.minSize = NSSize(width: 600, height: 480)
+        win.contentMinSize = NSSize(width: 600, height: 480)
         win.contentViewController = hostingController
         win.level = .floating
         win.center()
@@ -84,11 +84,12 @@ final class SettingsWindowController {
 // MARK: - Settings Tab Enum
 
 enum SettingsTab: String, CaseIterable {
-    case general, prompt, language, haptics, history
+    case general, models, prompt, language, haptics, history
 
     var label: String {
         switch self {
         case .general:  return "General"
+        case .models:   return "Models"
         case .prompt:   return "Prompt"
         case .language: return "Language"
         case .haptics:  return "Haptics"
@@ -99,6 +100,7 @@ enum SettingsTab: String, CaseIterable {
     var icon: String {
         switch self {
         case .general:  return "gearshape"
+        case .models:   return "arrow.triangle.swap"
         case .prompt:   return "text.bubble"
         case .language: return "globe"
         case .haptics:  return "hand.tap"
@@ -151,6 +153,7 @@ struct SettingsTabView: View {
             Group {
                 switch selectedTab {
                 case .general:  GeneralSettingsTab()
+                case .models:   ModelsSettingsTab()
                 case .prompt:   PromptSettingsTab()
                 case .language: LanguageSettingsTab()
                 case .haptics:  HapticsSettingsTab()
@@ -159,80 +162,378 @@ struct SettingsTabView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 560, minHeight: 460)
+        .frame(minWidth: 600, minHeight: 460)
+    }
+}
+
+// MARK: - API Key Status
+
+enum APIKeyStatus {
+    case unconfigured
+    case validating
+    case configured
+    case invalid
+
+    var label: String {
+        switch self {
+        case .unconfigured: return "API key unconfigured"
+        case .validating:   return "API key configuring..."
+        case .configured:   return "API key configured"
+        case .invalid:      return "API key incorrect"
+        }
+    }
+
+    var dotColor: Color {
+        switch self {
+        case .unconfigured, .invalid: return .red
+        case .validating:             return .yellow
+        case .configured:             return .green
+        }
     }
 }
 
 // MARK: - Tab 1: General
 
 struct GeneralSettingsTab: View {
+    @State private var keyStatus: APIKeyStatus = .unconfigured
     @State private var apiKey: String = ""
-    @State private var isKeySet: Bool = false
-    @State private var showSaveConfirmation: Bool = false
+    @State private var keyPreview: String = ""
+    @State private var showSavedTick: Bool = false
 
     var body: some View {
         Form {
             Section {
                 HStack {
+                    // Status Dot
                     Circle()
-                        .fill(isKeySet ? Color.green : Color.red)
+                        .fill(keyStatus.dotColor)
                         .frame(width: 8, height: 8)
-                    Text(isKeySet ? "API Key Configured" : "API Key Required")
+                        .opacity(keyStatus == .validating ? 0.5 : 1.0)
+                        .animation(keyStatus == .validating ? .easeInOut(duration: 0.6).repeatForever(autoreverses: true) : .default, value: keyStatus == .validating)
+                    
+                    Text(keyStatus.label)
                         .font(.headline)
+                    
+                    Spacer()
+                    
+                    // Preview text
+                    if !keyPreview.isEmpty {
+                        Text(keyPreview)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundColor(.secondary)
+                        
+                        // Trash button to manually clear
+                        Button {
+                            deleteKey()
+                        } label: {
+                            Image(systemName: "trash")
+                                .foregroundColor(.red)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove saved API key")
+                    }
                 }
 
                 HStack {
-                    SecureField("sk-or-...", text: $apiKey)
+                    SecureField("Paste your OpenRouter API key", text: $apiKey)
                         .textFieldStyle(.roundedBorder)
 
-                    Button("Save") {
-                        saveAPIKey()
+                    Button {
+                        validateAndSaveAPIKey()
+                    } label: {
+                        if keyStatus == .validating {
+                            ProgressView().controlSize(.small)
+                        } else if showSavedTick {
+                            Image(systemName: "checkmark").foregroundColor(.green)
+                        } else {
+                            Text("Save")
+                        }
                     }
-                    .disabled(apiKey.isEmpty)
+                    .disabled(apiKey.isEmpty || keyStatus == .validating)
                 }
-
-                if showSaveConfirmation {
-                    Text("Key saved")
+                
+                // Helper text for errors
+                if keyStatus == .invalid {
+                    Text("Validation failed. The previous key has been removed.")
                         .font(.caption)
-                        .foregroundColor(.green)
+                        .foregroundColor(.red)
                 }
             } header: {
                 Text("OpenRouter API Key")
             }
 
             Section {
-                KeyboardShortcuts.Recorder(for: .captureQuestion)
+                HStack { Text("Capture"); Spacer(); KeyboardShortcuts.Recorder(for: .captureQuestion) }
+                HStack { Text("Hard Exit"); Spacer(); KeyboardShortcuts.Recorder(for: .hardExit) }
+                HStack { Text("Soft Restart"); Spacer(); KeyboardShortcuts.Recorder(for: .softRestart) }
             } header: {
-                Text("Capture Hotkey")
+                Text("Shortcuts")
             }
-
         }
         .formStyle(.grouped)
         .onAppear {
-            isKeySet = KeychainManager.getAPIKey() != nil
+            refreshKeyStatus()
         }
     }
 
-    private func saveAPIKey() {
-        do {
-            try KeychainManager.setAPIKey(apiKey)
-            isKeySet = true
-            showSaveConfirmation = true
-            apiKey = ""
-            NotificationCenter.default.post(
-                name: .irisAPIKeyChanged,
-                object: nil
-            )
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                showSaveConfirmation = false
-            }
-        } catch {
-            showSaveConfirmation = false
+    private func refreshKeyStatus() {
+        if let existingKey = KeychainManager.getAPIKey(), !existingKey.isEmpty {
+            keyStatus = .configured
+            keyPreview = formatPreview(for: existingKey)
+        } else {
+            keyStatus = .unconfigured
+            keyPreview = ""
         }
+    }
+    
+    private func deleteKey() {
+        KeychainManager.deleteAPIKey()
+        apiKey = ""
+        keyPreview = ""
+        keyStatus = .unconfigured
+    }
+
+    private func validateAndSaveAPIKey() {
+        // No auto-trim, just raw input
+        let inputKey = apiKey
+        
+        guard !inputKey.isEmpty else { return }
+
+        keyStatus = .validating
+
+        Task {
+            let validator = APIKeyValidator()
+            let result = await validator.validate(apiKey: inputKey)
+
+            await MainActor.run {
+                switch result {
+                case .valid:
+                    do {
+                        // SUCCESS: Save new key
+                        try KeychainManager.setAPIKey(inputKey)
+                        
+                        keyPreview = formatPreview(for: inputKey)
+                        keyStatus = .configured
+                        
+                        apiKey = ""
+                        showSavedTick = true
+                        
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                            showSavedTick = false
+                        }
+                        
+                        NotificationCenter.default.post(name: .irisAPIKeyChanged, object: nil)
+                        
+                    } catch {
+                        // If saving fails, clear everything
+                        wipeKeyData()
+                    }
+
+                case .unauthorized, .forbidden, .networkError, .unexpectedStatus:
+                    // FAILURE: The user tried to change it and failed.
+                    // We wipe the old key so the UI doesn't lie.
+                    wipeKeyData()
+                    keyStatus = .invalid
+                }
+            }
+        }
+    }
+    
+    // Helper to clear everything (Keychain + UI)
+    private func wipeKeyData() {
+        KeychainManager.deleteAPIKey()
+        keyPreview = ""
+        keyStatus = .unconfigured
+    }
+    
+    private func formatPreview(for key: String) -> String {
+        if key.count <= 8 { return "••••••••" }
+        return String(key.prefix(4)) + "..." + String(key.suffix(4))
     }
 }
 
-// MARK: - Tab 2: Prompt
+// MARK: - Tab 2: Models
+
+struct ModelsSettingsTab: View {
+    @State private var models: [AppConstants.ModelEntry] = []
+    @State private var validModelIDs: Set<String> = []
+    @State private var isLoadingModels: Bool = false
+
+    private var enabledCount: Int {
+        models.filter(\.isEnabled).count
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(Array(models.enumerated()), id: \.element.id) { index, entry in
+                    HStack(spacing: 8) {
+                        // Priority number
+                        if entry.isEnabled {
+                            let rank = models.prefix(through: index)
+                                .filter(\.isEnabled).count
+                            Text("\(rank)")
+                                .font(.system(.body, design: .rounded, weight: .bold))
+                                .foregroundColor(.secondary)
+                                .frame(width: 20)
+                        } else {
+                            Text("—")
+                                .foregroundColor(.secondary.opacity(0.3))
+                                .frame(width: 20)
+                        }
+
+                        // Validation dot
+                        Circle()
+                            .fill(validationColor(for: entry.modelID))
+                            .frame(width: 6, height: 6)
+                            .help(validationTooltip(for: entry.modelID))
+
+                        // Editable model identifier
+                        TextField("model-id", text: modelIDBinding(at: index))
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(.body, design: .monospaced))
+
+                        // Move up
+                        Button {
+                            guard index > 0 else { return }
+                            models.swapAt(index, index - 1)
+                            save()
+                        } label: {
+                            Image(systemName: "chevron.up")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(index == 0)
+                        .foregroundColor(index == 0 ? .secondary.opacity(0.3) : .secondary)
+
+                        // Move down
+                        Button {
+                            guard index < models.count - 1 else { return }
+                            models.swapAt(index, index + 1)
+                            save()
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(index == models.count - 1)
+                        .foregroundColor(index == models.count - 1 ? .secondary.opacity(0.3) : .secondary)
+
+                        // Enable / disable
+                        Toggle("", isOn: enabledBinding(at: index))
+                            .labelsHidden()
+
+                        // Delete
+                        Button {
+                            models.remove(at: index)
+                            save()
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .foregroundColor(.red.opacity(0.7))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(models.count <= 1)
+                    }
+                }
+
+                Button {
+                    models.append(AppConstants.ModelEntry(modelID: "", isEnabled: true))
+                    save()
+                } label: {
+                    Label("Add Model", systemImage: "plus")
+                }
+            } header: {
+                HStack {
+                    Text("Fallback Chain")
+                    Spacer()
+                    if isLoadingModels {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+            } footer: {
+                Text("Models are tried in order. Green dot = verified on OpenRouter.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            models = AppConstants.loadModelEntries()
+            fetchAvailableModels()
+        }
+    }
+
+    private func modelIDBinding(at index: Int) -> Binding<String> {
+        Binding(
+            get: { models[index].modelID },
+            set: { newValue in
+                models[index].modelID = newValue
+                save()
+            }
+        )
+    }
+
+    private func enabledBinding(at index: Int) -> Binding<Bool> {
+        Binding(
+            get: { models[index].isEnabled },
+            set: { newValue in
+                // Don't allow disabling the last enabled model
+                if !newValue && enabledCount <= 1 { return }
+                models[index].isEnabled = newValue
+                save()
+            }
+        )
+    }
+
+    private func save() {
+        if let data = try? JSONEncoder().encode(models) {
+            UserDefaults.standard.set(data, forKey: AppConstants.modelConfigKey)
+        }
+    }
+    
+    // MARK: - Dynamic Model Validation
+    
+    private func fetchAvailableModels() {
+        guard validModelIDs.isEmpty else { return }
+        isLoadingModels = true
+        
+        guard let url = URL(string: "https://openrouter.ai/api/v1/models") else { return }
+        
+        Task {
+            do {
+                let (data, _) = try await URLSession.shared.data(from: url)
+                // Decode off the main actor if possible, but keeping it simple for SwiftUI
+                // The structs are now Sendable, so this is safe.
+                let response = try JSONDecoder().decode(OpenRouterList.self, from: data)
+                let ids = Set(response.data.map { $0.id })
+                
+                await MainActor.run {
+                    self.validModelIDs = ids
+                    self.isLoadingModels = false
+                }
+            } catch {
+                await MainActor.run {
+                    self.isLoadingModels = false
+                    print("[Iris] Failed to fetch models: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+    
+    private func validationColor(for modelID: String) -> Color {
+        if modelID.isEmpty { return .red }
+        // If we haven't loaded the list yet, assume green (optimistic) to not annoy user
+        if validModelIDs.isEmpty { return .green }
+        return validModelIDs.contains(modelID) ? .green : .red
+    }
+    
+    private func validationTooltip(for modelID: String) -> String {
+        if validModelIDs.isEmpty { return "Loading model list..." }
+        return validModelIDs.contains(modelID) ? "Valid Model ID" : "Invalid or unknown Model ID"
+    }
+}
+
+// MARK: - Tab 3: Prompt
 
 struct PromptSettingsTab: View {
     @State private var promptText: String = ""
@@ -282,7 +583,7 @@ struct PromptSettingsTab: View {
     }
 }
 
-// MARK: - Tab 3: Language
+// MARK: - Tab 4: Language
 
 struct LanguageSettingsTab: View {
 
@@ -345,7 +646,7 @@ struct LanguageSettingsTab: View {
     }
 }
 
-// MARK: - Tab 4: Haptics
+// MARK: - Tab 5: Haptics
 
 struct HapticsSettingsTab: View {
     @State private var hapticSendingToLLM: Bool = true
@@ -396,7 +697,7 @@ struct HapticsSettingsTab: View {
     }
 }
 
-// MARK: - Tab 5: History
+// MARK: - Tab 6: History
 
 struct HistorySettingsTab: View {
     @State private var entries: [HistoryManager.Entry] = []
@@ -517,4 +818,15 @@ struct HistoryRow: View {
         }
         .padding(.vertical, 4)
     }
+}
+
+// MARK: - API Response Models
+// These must be outside the View structs and marked Sendable to satisfy Swift 6 concurrency
+
+struct OpenRouterList: Codable, Sendable {
+    let data: [OpenRouterModel]
+}
+
+struct OpenRouterModel: Codable, Sendable {
+    let id: String
 }

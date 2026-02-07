@@ -2,13 +2,20 @@
 
 A discrete macOS menu bar agent that captures multiple-choice questions from the screen, reads them via OCR, sends the text to an LLM for reasoning, and signals the correct answer through haptic feedback, a visual dot, or a menu bar icon change.
 
+## Quick Start
+
+1. **Download** the latest release from [GitHub Releases](https://github.com/filippocappa/Iris/releases) — grab the `.dmg` or `.zip` file.
+2. **Install** by dragging `Iris.app` into your `/Applications` folder.
+3. **Launch** Iris. On first launch, grant the two permissions it requests (Screen Recording and Accessibility).
+4. Click the **eye icon** in the menu bar, open **Settings**, and paste your [OpenRouter](https://openrouter.ai/) API key.
+5. Press **Cmd+Shift+1** to capture your first question.
+
 ## Requirements
 
-- macOS 15.0+
-- Xcode 16+
-- An [OpenRouter](https://openrouter.ai/) API key
+- macOS 15.0 or later
+- An [OpenRouter](https://openrouter.ai/) API key (free tier available)
 
-## Setup
+## Development Setup
 
 1. Clone the repo:
    ```
@@ -16,7 +23,7 @@ A discrete macOS menu bar agent that captures multiple-choice questions from the
    cd Iris
    ```
 
-2. Open in Xcode:
+2. Open in Xcode (16+):
    ```
    open Iris.xcodeproj
    ```
@@ -51,13 +58,24 @@ Switch between modes using the **Response Mode** picker in the popover menu.
 
 Errors show as a red dot (center), 3 rapid taps, or an exclamation icon.
 
+## Keyboard Shortcuts
+
+All shortcuts are configurable in **Settings > General > Shortcuts**.
+
+| Shortcut | Default | Description |
+|----------|---------|-------------|
+| Capture | Cmd+Shift+1 | Capture a question from the screen |
+| Hard Exit | Cmd+Shift+X | Immediately terminate Iris |
+| Soft Restart | Cmd+Shift+R | Reset the pipeline (unstick a frozen run, reload API key) |
+
 ## Settings
 
 Click the eye icon > **Settings** to open the settings window:
 
 | Tab | What you can configure |
 |-----|----------------------|
-| **General** | API key, capture hotkey |
+| **General** | API key (with live validation), keyboard shortcuts |
+| **Models** | LLM fallback chain — add, remove, reorder, and enable/disable models |
 | **Prompt** | Edit the system prompt sent to the LLM. Use `{OCR_TEXT}` as a placeholder for the captured text |
 | **Language** | Choose OCR recognition languages (default: Italian + English) |
 | **Haptics** | Toggle the pipeline haptic tap, adjust delay between answer taps |
@@ -84,10 +102,12 @@ Iris/
   Pipeline/
     IrisPipeline.swift        # Orchestrates the full capture-to-signal flow
   Utilities/
+    APIKeyValidator.swift     # Validates API key against OpenRouter
     HistoryManager.swift      # JSON persistence for question history
     KeychainManager.swift     # macOS Keychain wrapper for API key
     NSScreen+DisplayID.swift  # CGDirectDisplayID helper
   Views/
+    OnboardingView.swift      # First-launch permission onboarding
     SettingsView.swift        # Popover + tabbed Settings window
     PulseOverlayView.swift    # Animated dot overlay
 ```

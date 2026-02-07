@@ -6,6 +6,14 @@ extension KeyboardShortcuts.Name {
         "captureQuestion",
         default: .init(.one, modifiers: [.command, .shift])
     )
+    static let hardExit = Self(
+        "hardExit",
+        default: .init(.x, modifiers: [.command, .shift])
+    )
+    static let softRestart = Self(
+        "softRestart",
+        default: .init(.r, modifiers: [.command, .shift])
+    )
 }
 
 extension Notification.Name {
@@ -17,6 +25,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var pipeline: IrisPipeline?
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
+    private var onboardingWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Create status bar item
@@ -33,10 +42,26 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(rootView: SettingsView())
 
-        // Create pipeline
-        pipeline = IrisPipeline()
-        pipeline?.registerHotkey()
+        // Register notification observers
+        registerNotificationObservers()
 
+        // Check if onboarding is needed
+        let permissionsGranted = CGPreflightScreenCaptureAccess() && AXIsProcessTrusted()
+
+        if permissionsGranted {
+            startPipeline()
+        } else {
+            showOnboarding()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        pipeline?.unregisterHotkey()
+    }
+
+    // MARK: - Setup
+
+    private func registerNotificationObservers() {
         NotificationCenter.default.addObserver(
             forName: .irisAPIKeyChanged,
             object: nil,
@@ -45,7 +70,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.pipeline?.reloadAPIKey()
         }
 
-        // Listen for menu bar icon changes
         NotificationCenter.default.addObserver(
             forName: .irisMenuBarIconChange,
             object: nil,
@@ -58,8 +82,37 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) {
-        pipeline?.unregisterHotkey()
+    private func startPipeline() {
+        pipeline = IrisPipeline()
+        pipeline?.registerHotkey()
+    }
+
+    private func showOnboarding() {
+        let onboardingView = OnboardingView { [weak self] in
+            guard let self else { return }
+            self.startPipeline()
+            // Defer window teardown so the SwiftUI view can clean up first
+            DispatchQueue.main.async {
+                self.onboardingWindow?.close()
+                self.onboardingWindow = nil
+            }
+        }
+
+        let hostingController = NSHostingController(rootView: onboardingView)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 380),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Iris Setup"
+        window.contentViewController = hostingController
+        window.center()
+        window.level = .floating
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+
+        onboardingWindow = window
     }
 
     @objc private func togglePopover() {

@@ -36,12 +36,33 @@ final class IrisPipeline {
                 await self.executePipeline()
             }
         }
-        print("[Iris] Hotkey registered (Cmd+Shift+1)")
+
+        KeyboardShortcuts.onKeyDown(for: .hardExit) {
+            print("[Iris] Hard Exit triggered — terminating")
+            NSApplication.shared.terminate(nil)
+        }
+
+        KeyboardShortcuts.onKeyDown(for: .softRestart) { [weak self] in
+            guard let self else { return }
+            print("[Iris] Soft Restart triggered — flushing pipeline")
+            self.resetPipeline()
+        }
+
+        print("[Iris] Hotkeys registered (Capture, Hard Exit, Soft Restart)")
     }
 
     func unregisterHotkey() {
         KeyboardShortcuts.disable(.captureQuestion)
-        print("[Iris] Hotkey unregistered")
+        KeyboardShortcuts.disable(.hardExit)
+        KeyboardShortcuts.disable(.softRestart)
+        print("[Iris] Hotkeys unregistered")
+    }
+
+    func resetPipeline() {
+        isRunning = false
+        reloadAPIKey()
+        signalEngine.pipelineStageTap()
+        print("[Iris] Pipeline reset — ready")
     }
 
     // MARK: - Pipeline Execution
