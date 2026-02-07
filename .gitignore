@@ -23,3 +23,7 @@ credentials.json
 
 # Claude Code
 .claude/
+
+# Internal docs
+ARCHITECTURE.md
+Project_Specification.md
