@@ -7,7 +7,7 @@ nonisolated enum AppConstants {
 
     /// Model fallback chain. Ordered by latency (fastest first).
     static let modelFallbackChain: [String] = [
-        "anthropic/claude-3.5-haiku",
+        "google/gemini-3-flash-preview",
         "anthropic/claude-3.5-sonnet",
         "openai/gpt-4o-mini",
     ]

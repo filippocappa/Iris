@@ -81,25 +81,83 @@ final class SettingsWindowController {
     }
 }
 
+// MARK: - Settings Tab Enum
+
+enum SettingsTab: String, CaseIterable {
+    case general, prompt, language, haptics, history
+
+    var label: String {
+        switch self {
+        case .general:  return "General"
+        case .prompt:   return "Prompt"
+        case .language: return "Language"
+        case .haptics:  return "Haptics"
+        case .history:  return "History"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .general:  return "gearshape"
+        case .prompt:   return "text.bubble"
+        case .language: return "globe"
+        case .haptics:  return "hand.tap"
+        case .history:  return "clock"
+        }
+    }
+}
+
 // MARK: - Tabbed Settings Root
 
 struct SettingsTabView: View {
+    @State private var selectedTab: SettingsTab = .general
+
     var body: some View {
-        TabView {
-            GeneralSettingsTab()
-                .tabItem { Label("General", systemImage: "gearshape") }
+        VStack(spacing: 0) {
+            // Segmented tab bar
+            HStack(spacing: 4) {
+                ForEach(SettingsTab.allCases, id: \.self) { tab in
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            selectedTab = tab
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 11))
+                            Text(tab.label)
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            selectedTab == tab
+                                ? Color.accentColor.opacity(0.2)
+                                : Color.clear
+                        )
+                        .clipShape(Capsule())
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundColor(selectedTab == tab ? .accentColor : .secondary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
 
-            PromptSettingsTab()
-                .tabItem { Label("Prompt", systemImage: "text.bubble") }
+            Divider()
 
-            LanguageSettingsTab()
-                .tabItem { Label("Language", systemImage: "globe") }
-
-            HapticsSettingsTab()
-                .tabItem { Label("Haptics", systemImage: "hand.tap") }
-
-            HistorySettingsTab()
-                .tabItem { Label("History", systemImage: "clock") }
+            // Tab content
+            Group {
+                switch selectedTab {
+                case .general:  GeneralSettingsTab()
+                case .prompt:   PromptSettingsTab()
+                case .language: LanguageSettingsTab()
+                case .haptics:  HapticsSettingsTab()
+                case .history:  HistorySettingsTab()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 440, minHeight: 360)
     }
