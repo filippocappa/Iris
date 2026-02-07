@@ -62,14 +62,14 @@ final class SettingsWindowController {
         let hostingController = NSHostingController(rootView: settingsRoot)
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 480),
+            contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
             styleMask: [.titled, .closable, .resizable],
             backing: .buffered,
             defer: false
         )
         win.title = "Iris — Settings"
-        win.minSize = NSSize(width: 440, height: 380)
-        win.contentMinSize = NSSize(width: 440, height: 380)
+        win.minSize = NSSize(width: 560, height: 480)
+        win.contentMinSize = NSSize(width: 560, height: 480)
         win.contentViewController = hostingController
         win.level = .floating
         win.center()
@@ -159,7 +159,7 @@ struct SettingsTabView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 440, minHeight: 360)
+        .frame(minWidth: 560, minHeight: 460)
     }
 }
 
