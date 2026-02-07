@@ -12,8 +12,8 @@ nonisolated enum AppConstants {
         "openai/gpt-4o-mini",
     ]
 
-    static let requestTimeout: TimeInterval = 10
-    static let resourceTimeout: TimeInterval = 15
+    static let requestTimeout: TimeInterval = 15
+    static let resourceTimeout: TimeInterval = 20
     static let maxResponseTokens = 512
     static let llmTemperature = 0.1
 

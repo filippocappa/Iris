@@ -63,7 +63,7 @@ actor ReasoningEngine {
         return try parseAPIResponse(data)
     }
 
-    // MARK: - Response Parsing (Last-Line Strategy)
+    // MARK: - Response Parsing
 
     private func parseAPIResponse(_ data: Data) throws -> ReasoningResponse {
         guard
@@ -74,47 +74,61 @@ actor ReasoningEngine {
             throw IrisError.parseError
         }
 
+        // Clean content: strip markdown code fences that some models wrap JSON in
+        let cleaned = content
+            .replacingOccurrences(of: "```json", with: "")
+            .replacingOccurrences(of: "```", with: "")
+
         // Strategy 1: Last-line JSON scan
-        let lines = content.components(separatedBy: .newlines)
+        let lines = cleaned.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        
-        if let lastLine = lines.last,
-           let lineData = lastLine.data(using: .utf8),
-           let parsed = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
-           let answer = parsed["answer"] as? String,
-           ["A", "B", "C", "D"].contains(answer.uppercased()),
-           let confidence = parsed["confidence"] as? Double,
-           confidence > 0 {
-            
-            return ReasoningResponse(
-                answer: answer.uppercased(),
-                confidence: min(max(confidence, 0.0), 1.0),
-                rawContent: content
-            )
-        }
 
-        // Strategy 2: Regex fallback (Search for the JSON block anywhere if last-line fails)
-        let pattern = #"\{"answer":\s*"([A-D])",\s*"confidence":\s*([0-9.]+)\}"#
-        let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+        for line in lines.reversed() {
+            if let lineData = line.data(using: .utf8),
+               let parsed = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
+               let answer = parsed["answer"] as? String,
+               ["A", "B", "C", "D"].contains(answer.uppercased()),
+               let confidence = parsed["confidence"] as? Double,
+               confidence > 0 {
 
-        if let match = regex?.firstMatch(in: content, range: NSRange(content.startIndex..., in: content)) {
-            let answerRange = Range(match.range(at: 1), in: content)!
-            let confidenceRange = Range(match.range(at: 2), in: content)!
-            let conf = Double(content[confidenceRange]) ?? 0.0
-
-            // Reject if confidence is too low (model is guessing / text wasn't a real question)
-            guard conf >= AppConstants.minimumConfidence else {
-                throw IrisError.parseError
+                return ReasoningResponse(
+                    answer: answer.uppercased(),
+                    confidence: min(max(confidence, 0.0), 1.0),
+                    rawContent: content
+                )
             }
-
-            return ReasoningResponse(
-                answer: String(content[answerRange]).uppercased(),
-                confidence: conf,
-                rawContent: content
-            )
         }
 
+        // Strategy 2: Regex fallback — find JSON block anywhere in the text
+        // Supports both key orderings: answer/confidence and confidence/answer
+        let patterns = [
+            #"\{\s*"answer"\s*:\s*"([A-Da-d])"\s*,\s*"confidence"\s*:\s*([0-9.]+)\s*\}"#,
+            #"\{\s*"confidence"\s*:\s*([0-9.]+)\s*,\s*"answer"\s*:\s*"([A-Da-d])"\s*\}"#,
+        ]
+
+        for (i, pattern) in patterns.enumerated() {
+            let regex = try? NSRegularExpression(pattern: pattern, options: [])
+            if let match = regex?.firstMatch(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned)) {
+                let answerIdx = i == 0 ? 1 : 2
+                let confIdx = i == 0 ? 2 : 1
+                let answerRange = Range(match.range(at: answerIdx), in: cleaned)!
+                let confidenceRange = Range(match.range(at: confIdx), in: cleaned)!
+                let conf = Double(cleaned[confidenceRange]) ?? 0.0
+
+                guard conf >= AppConstants.minimumConfidence else {
+                    throw IrisError.parseError
+                }
+
+                return ReasoningResponse(
+                    answer: String(cleaned[answerRange]).uppercased(),
+                    confidence: conf,
+                    rawContent: content
+                )
+            }
+        }
+
+        print("[Iris] PARSE FAILED — raw LLM content:\n\(content)")
         throw IrisError.parseError
     }
 }
