@@ -4,15 +4,15 @@ import KeyboardShortcuts
 extension KeyboardShortcuts.Name {
     static let captureQuestion = Self(
         "captureQuestion",
-        default: .init(.one, modifiers: [.command, .shift])
+        initial: .init(.one, modifiers: [.command, .shift])
     )
     static let hardExit = Self(
         "hardExit",
-        default: .init(.x, modifiers: [.command, .shift])
+        initial: .init(.x, modifiers: [.command, .shift])
     )
     static let softRestart = Self(
         "softRestart",
-        default: .init(.r, modifiers: [.command, .shift])
+        initial: .init(.r, modifiers: [.command, .shift])
     )
 }
 
