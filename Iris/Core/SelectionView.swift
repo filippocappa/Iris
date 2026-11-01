@@ -13,12 +13,10 @@ final class SelectionView: NSView {
         startPoint = convert(event.locationInWindow, from: nil)
         currentPoint = startPoint
         isSelecting = true
-        needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
         currentPoint = convert(event.locationInWindow, from: nil)
-        needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -29,21 +27,48 @@ final class SelectionView: NSView {
         if rect.width > AppConstants.minimumSelectionSize
             && rect.height > AppConstants.minimumSelectionSize
         {
-            onSelectionComplete?(rect)
+            complete(rect)
+        } else {
+            // A click without a real drag cancels instead of leaving the
+            // invisible overlay stuck on screen.
+            cancel()
         }
     }
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {
-            isSelecting = false
-            onCancel?()
+            cancel()
         }
     }
 
     override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        // Completely invisible — no selection rectangle drawn
+        // Visually invisible, but not fully transparent: macOS passes clicks on
+        // alpha-0 pixels through to the windows underneath.
+        NSColor(white: 0, alpha: 0.01).setFill()
+        dirtyRect.fill()
+    }
+
+    /// Ends the selection as cancelled. Safe to call more than once.
+    func cancel() {
+        isSelecting = false
+        let handler = onCancel
+        clearHandlers()
+        handler?()
+    }
+
+    private func complete(_ rect: CGRect) {
+        let handler = onSelectionComplete
+        clearHandlers()
+        handler?(rect)
+    }
+
+    /// Each handler resumes a continuation, which must happen exactly once.
+    private func clearHandlers() {
+        onSelectionComplete = nil
+        onCancel = nil
     }
 
     private var normalizedSelectionRect: CGRect {

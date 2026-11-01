@@ -21,16 +21,28 @@ nonisolated enum AppConstants {
 
     static let defaultModelEntries: [ModelEntry] = [
         ModelEntry(modelID: "google/gemini-3-flash-preview", isEnabled: true),
-        ModelEntry(modelID: "anthropic/claude-3.5-sonnet",   isEnabled: true),
+        ModelEntry(modelID: "anthropic/claude-sonnet-5.5",   isEnabled: true),
         ModelEntry(modelID: "openai/gpt-4o-mini",            isEnabled: true),
     ]
 
+    /// Model IDs OpenRouter no longer serves, mapped to their replacements.
+    static let retiredModelReplacements: [String: String] = [
+        "anthropic/claude-3.5-sonnet": "anthropic/claude-sonnet-5.5",
+    ]
+
     /// Load model entries from UserDefaults, falling back to defaults.
+    /// Retired model IDs in a saved configuration are swapped for their replacements.
     static func loadModelEntries() -> [ModelEntry] {
         if let data = UserDefaults.standard.data(forKey: modelConfigKey),
            let entries = try? JSONDecoder().decode([ModelEntry].self, from: data),
            !entries.isEmpty {
-            return entries
+            return entries.map { entry in
+                var entry = entry
+                if let replacement = retiredModelReplacements[entry.modelID] {
+                    entry.modelID = replacement
+                }
+                return entry
+            }
         }
         return defaultModelEntries
     }

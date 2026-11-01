@@ -10,7 +10,11 @@ final class IrisPipeline {
     private let signalEngine = SignalEngine()
 
     private var reasoningEngine: ReasoningEngine?
-    private var isRunning = false
+
+    /// ID of the run in progress, or nil when idle. Soft Restart clears it, which
+    /// retires the in-flight run: it may still finish its network call, but it
+    /// won't signal, record history, or mark a newer run as finished.
+    private var currentRunID: UUID?
 
     init() {
         reloadAPIKey()
@@ -59,7 +63,8 @@ final class IrisPipeline {
     }
 
     func resetPipeline() {
-        isRunning = false
+        currentRunID = nil
+        captureManager.cancelCapture()
         reloadAPIKey()
         signalEngine.pipelineStageTap()
         print("[Iris] Pipeline reset — ready")
@@ -69,12 +74,17 @@ final class IrisPipeline {
 
     /// Capture -> OCR -> Reason -> Signal
     private func executePipeline() async {
-        guard !isRunning else {
+        guard currentRunID == nil else {
             print("[Iris] Pipeline already running, ignoring")
             return
         }
-        isRunning = true
-        defer { isRunning = false }
+        let runID = UUID()
+        currentRunID = runID
+        defer {
+            if currentRunID == runID { currentRunID = nil }
+        }
+        /// False once Soft Restart has retired this run.
+        func isCurrent() -> Bool { currentRunID == runID }
 
         let startTime = CFAbsoluteTimeGetCurrent()
         let mode = SignalMode.current
@@ -90,8 +100,11 @@ final class IrisPipeline {
             print("[Iris] Step 1: Captured \(image.width)x\(image.height) image (\(ms(from: startTime, to: captureTime))ms)")
 
             // Step 2: OCR
+            guard isCurrent() else { return logRetired() }
+
             print("[Iris] Step 2: Running OCR...")
             let rawText = try await ocrManager.recognizeText(in: image)
+            guard isCurrent() else { return logRetired() }
             let ocrTime = CFAbsoluteTimeGetCurrent()
             print("[Iris] Step 2: OCR complete (\(ms(from: captureTime, to: ocrTime))ms)")
             print("[Iris] Step 2: Text [\(rawText.count) chars]:")
@@ -114,6 +127,7 @@ final class IrisPipeline {
 
             print("[Iris] Step 3: Sending to LLM...")
             let response = try await engine.reason(rawText: rawText)
+            guard isCurrent() else { return logRetired() }
 
             let reasonTime = CFAbsoluteTimeGetCurrent()
             print("[Iris] Step 3: LLM answered: \(response.answer) (confidence: \(String(format: "%.2f", response.confidence))) (\(ms(from: ocrTime, to: reasonTime))ms)")
@@ -152,12 +166,16 @@ final class IrisPipeline {
 
         } catch IrisError.noAPIKey {
             print("[Iris] ERROR: No API key configured")
-            signalEngine.signal(answer: "?")
+            if isCurrent() { signalEngine.signal(answer: "?") }
 
         } catch {
             print("[Iris] ERROR: \(error.localizedDescription)")
-            signalEngine.signal(answer: "?")
+            if isCurrent() { signalEngine.signal(answer: "?") }
         }
+    }
+
+    private func logRetired() {
+        print("[Iris] Run discarded after Soft Restart")
     }
 
     // MARK: - Helpers

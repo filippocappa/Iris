@@ -18,8 +18,11 @@ final class CaptureOverlayPanel: NSPanel {
         self.acceptsMouseMovedEvents = true
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        let selectionView = SelectionView(frame: screen.frame)
+        // Window-local coordinates: the content view starts at (0,0), whatever
+        // the screen's position in the global desktop space.
+        let selectionView = SelectionView(frame: NSRect(origin: .zero, size: screen.frame.size))
         self.contentView = selectionView
+        self.setFrame(screen.frame, display: false)
     }
 
     override var canBecomeKey: Bool { true }

@@ -196,6 +196,8 @@ enum APIKeyStatus {
 
 struct GeneralSettingsTab: View {
     @State private var keyStatus: APIKeyStatus = .unconfigured
+    /// Why the last key the user tried was not saved; nil when there is nothing to report.
+    @State private var keyRejectionMessage: String?
     @State private var apiKey: String = ""
     @State private var keyPreview: String = ""
     @State private var showSavedTick: Bool = false
@@ -253,8 +255,8 @@ struct GeneralSettingsTab: View {
                 }
                 
                 // Helper text for errors
-                if keyStatus == .invalid {
-                    Text("Validation failed. The previous key has been removed.")
+                if let keyRejectionMessage {
+                    Text(keyRejectionMessage)
                         .font(.caption)
                         .foregroundColor(.red)
                 }
@@ -291,6 +293,8 @@ struct GeneralSettingsTab: View {
         apiKey = ""
         keyPreview = ""
         keyStatus = .unconfigured
+        keyRejectionMessage = nil
+        NotificationCenter.default.post(name: .irisAPIKeyChanged, object: nil)
     }
 
     private func validateAndSaveAPIKey() {
@@ -300,6 +304,7 @@ struct GeneralSettingsTab: View {
         guard !inputKey.isEmpty else { return }
 
         keyStatus = .validating
+        keyRejectionMessage = nil
 
         Task {
             let validator = APIKeyValidator()
@@ -325,25 +330,35 @@ struct GeneralSettingsTab: View {
                         NotificationCenter.default.post(name: .irisAPIKeyChanged, object: nil)
                         
                     } catch {
-                        // If saving fails, clear everything
-                        wipeKeyData()
+                        // Saving failed; the previously saved key (if any) may be gone.
+                        refreshKeyStatus()
+                        keyRejectionMessage = "Couldn't save the key to the Keychain."
+                        NotificationCenter.default.post(name: .irisAPIKeyChanged, object: nil)
                     }
 
                 case .unauthorized, .forbidden, .networkError, .unexpectedStatus:
-                    // FAILURE: The user tried to change it and failed.
-                    // We wipe the old key so the UI doesn't lie.
-                    wipeKeyData()
-                    keyStatus = .invalid
+                    // Keep whatever key was already saved: a typo or a network
+                    // blip shouldn't break a working setup.
+                    refreshKeyStatus()
+                    if keyStatus == .unconfigured { keyStatus = .invalid }
+                    keyRejectionMessage = rejectionMessage(for: result)
                 }
             }
         }
     }
     
-    // Helper to clear everything (Keychain + UI)
-    private func wipeKeyData() {
-        KeychainManager.deleteAPIKey()
-        keyPreview = ""
-        keyStatus = .unconfigured
+    private func rejectionMessage(for result: APIKeyValidator.ValidationResult) -> String {
+        let kept = keyPreview.isEmpty ? "" : " Your saved key was kept."
+        switch result {
+        case .unauthorized, .forbidden:
+            return "OpenRouter rejected that key.\(kept)"
+        case .networkError:
+            return "Couldn't reach OpenRouter to check the key.\(kept)"
+        case .unexpectedStatus(let code):
+            return "OpenRouter returned HTTP \(code) while checking the key.\(kept)"
+        case .valid:
+            return ""
+        }
     }
     
     private func formatPreview(for key: String) -> String {

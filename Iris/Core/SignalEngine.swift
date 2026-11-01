@@ -4,6 +4,8 @@ import SwiftUI
 final class SignalEngine {
 
     private var pulseWindow: NSWindow?
+    /// Bumped for every menu-bar answer so only the latest one's timer reverts the icon.
+    private var menuBarSignalID = 0
     private let performer = NSHapticFeedbackManager.defaultPerformer
 
     // MARK: - Pipeline Stage Tap
@@ -114,8 +116,11 @@ final class SignalEngine {
             userInfo: ["icon": iconName]
         )
 
-        // Revert after 3 seconds
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+        // Revert after 3 seconds, unless a newer answer has replaced this one
+        menuBarSignalID += 1
+        let signalID = menuBarSignalID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+            guard let self, self.menuBarSignalID == signalID else { return }
             NotificationCenter.default.post(
                 name: .irisMenuBarIconChange,
                 object: nil,
@@ -129,7 +134,7 @@ final class SignalEngine {
     private func showPulse(answer: String) {
         dismiss()
 
-        guard let screen = NSScreen.main else { return }
+        guard let screen = NSScreen.underMouse else { return }
 
         let dotSize = CGSize(width: 16, height: 16)
         let padding: CGFloat = 30
@@ -187,8 +192,10 @@ final class SignalEngine {
 
         let displayDuration: TimeInterval = isError ? 2.5 : 1.8
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + displayDuration) { [weak self] in
-            self?.dismiss()
+        // Only dismiss this dot, not a newer one shown in the meantime
+        DispatchQueue.main.asyncAfter(deadline: .now() + displayDuration) { [weak self, weak window] in
+            guard let self, let window, self.pulseWindow === window else { return }
+            self.dismiss()
         }
     }
 }

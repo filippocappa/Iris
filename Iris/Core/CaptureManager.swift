@@ -5,46 +5,51 @@ final class CaptureManager {
 
     private var overlayPanel: CaptureOverlayPanel?
 
+    /// Cancels a selection in progress (e.g. from Soft Restart).
+    func cancelCapture() {
+        (overlayPanel?.contentView as? SelectionView)?.cancel()
+    }
+
     func beginCapture() async throws -> CGImage {
-        guard let screen = NSScreen.main else {
+        guard let screen = NSScreen.underMouse else {
             throw IrisError.noScreen
         }
 
         let panel = CaptureOverlayPanel(for: screen)
         self.overlayPanel = panel
         panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(panel.contentView)
 
-        let appKitRect: CGRect
-        do {
-            appKitRect = try await withCheckedThrowingContinuation { continuation in
-                let selectionView = panel.contentView as! SelectionView
-
-                selectionView.onSelectionComplete = { rect in
-                    continuation.resume(returning: rect)
-                }
-
-                selectionView.onCancel = {
-                    continuation.resume(throwing: IrisError.captureCancel)
-                }
-            }
-        } catch {
+        // Always remove the overlay, whether selection or capture fails.
+        defer {
             panel.orderOut(nil)
-            self.overlayPanel = nil
-            throw error
+            if self.overlayPanel === panel { self.overlayPanel = nil }
         }
 
+        let localRect: CGRect = try await withCheckedThrowingContinuation { continuation in
+            let selectionView = panel.contentView as! SelectionView
+
+            selectionView.onSelectionComplete = { rect in
+                continuation.resume(returning: rect)
+            }
+
+            selectionView.onCancel = {
+                continuation.resume(throwing: IrisError.captureCancel)
+            }
+        }
+
+        // The selection is in window-local coordinates; convert to global.
+        let appKitRect = panel.convertToScreen(localRect)
         let sckRect = convertToSCKCoordinates(appKitRect: appKitRect, screen: screen)
 
-        let image = try await captureRegion(
+        // Hide the overlay before capturing so it can't end up in the image.
+        panel.orderOut(nil)
+
+        return try await captureRegion(
             sckRect,
             on: screen,
             excludingPanelWithNumber: panel.windowNumber
         )
-
-        panel.orderOut(nil)
-        self.overlayPanel = nil
-
-        return image
     }
 
     // MARK: - Coordinate Conversion
